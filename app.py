@@ -67,10 +67,10 @@ NON_DUTY_STAFF = ['Bảo Mập', 'Phát']
 # Danh sách tất cả 9 nhân sự tại Trần Bình Auto
 ALL_STAFF = DUTY_MEMBERS + NON_DUTY_STAFF
 
-# Mốc bắt đầu gốc: Nguyên (index 4) trực ngày 16/10/2026
+# Mốc bắt đầu: Vinh trực ngày 03/11/2026 (7 người: Vinh -> Dĩ -> Bảo -> Nguyên -> Lợi -> Thái -> Duy)
 MEMBERS = DUTY_MEMBERS
-BASE_DATE = date(2026, 10, 16)
-BASE_INDEX = 3  # 0: Vinh, 1: Dĩ, 2: Bảo, 3: Nguyên, 4: Lợi, 5: Thái, 6: Duy
+BASE_DATE = date(2026, 11, 3)
+BASE_INDEX = 0  # 0: Vinh (Hôm nay 03/11/2026), 1: Dĩ, 2: Bảo, 3: Nguyên, 4: Lợi, 5: Thái, 6: Duy
 
 def get_db():
     conn = sqlite3.connect(DB_NAME)
@@ -133,6 +133,27 @@ def init_db():
             conn.execute("ALTER TABLE leaves ADD COLUMN reason TEXT DEFAULT 'Việc cá nhân'")
         if 'created_at' not in columns:
             conn.execute("ALTER TABLE leaves ADD COLUMN created_at TEXT")
+
+        # Bảng ghi nhận migration hệ thống (tự động chạy một lần khi deploy lên PythonAnywhere)
+        conn.execute('''
+            CREATE TABLE IF NOT EXISTS sys_migrations (
+                id TEXT PRIMARY KEY,
+                applied_at TEXT
+            )
+        ''')
+        # Migration: Căn chỉnh lại mốc trực khi xóa Ân (Đảm bảo hôm nay 03/11/2026 người trực chính xác là VINH)
+        mig = conn.execute("SELECT id FROM sys_migrations WHERE id = 'sync_vinh_today_20261103_v3'").fetchone()
+        if not mig:
+            conn.execute("DELETE FROM leaves WHERE member_name = 'Ân' OR member_name = 'An'")
+            conn.execute("DELETE FROM leaves_history WHERE member_name = 'Ân' OR member_name = 'An'")
+            conn.execute('''
+                INSERT INTO rotation_checkpoint (id, checkpoint_date, next_cycle_index)
+                VALUES (1, '2026-11-03', 0)
+                ON CONFLICT(id) DO UPDATE SET
+                    checkpoint_date = '2026-11-03',
+                    next_cycle_index = 0
+            ''')
+            conn.execute("INSERT OR REPLACE INTO sys_migrations (id, applied_at) VALUES ('sync_vinh_today_20261103_v3', datetime('now'))")
         conn.commit()
 
 init_db()
@@ -2507,6 +2528,27 @@ def clear_all_holidays():
         conn.commit()
         
     log_action('XÓA TẤT CẢ NGHỈ TIỆM', f"Admin đã xóa toàn bộ {cnt} ngày đóng cửa của tiệm (mở lại toàn bộ lịch hoạt động)", actor='Admin')
+    return redirect(url_for('index', tab='schedule'))
+
+
+@app.route('/admin/set-today-duty', methods=['POST'])
+def admin_set_today_duty():
+    if not is_admin():
+        return redirect(url_for('index'))
+    member_name = request.form.get('member_name')
+    if member_name in DUTY_MEMBERS:
+        idx = DUTY_MEMBERS.index(member_name)
+        today_str = get_vn_today().strftime('%Y-%m-%d')
+        with get_db() as conn:
+            conn.execute('''
+                INSERT INTO rotation_checkpoint (id, checkpoint_date, next_cycle_index)
+                VALUES (1, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    checkpoint_date = excluded.checkpoint_date,
+                    next_cycle_index = excluded.next_cycle_index
+            ''', (today_str, idx))
+            conn.commit()
+        log_action('ĐỔI NGƯỜI TRỰC HÔM NAY', f"Admin đã đặt người trực chính hôm nay ({today_str}) là {member_name}", actor='Admin')
     return redirect(url_for('index', tab='schedule'))
 
 if __name__ == '__main__':
