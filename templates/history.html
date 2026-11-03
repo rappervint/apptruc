@@ -699,8 +699,8 @@
       <div class="form-group">
         <label>Lọc theo Nhân Viên:</label>
         <select name="member">
-          <option value="">-- Tất cả 10 nhân sự --</option>
-          <optgroup label="Anh em trực nhật 7h30 (8 người)">
+          <option value="">-- Tất cả 9 nhân sự --</option>
+          <optgroup label="Anh em trực nhật 7h30 (7 người)">
             {% for m in duty_members %}
               <option value="{{ m }}" {% if selected_member == m %}selected{% endif %}>{{ m }}</option>
             {% endfor %}
@@ -896,7 +896,7 @@
         <div class="form-group">
           <label>Nhân viên xin nghỉ:</label>
           <select name="new_member_name" id="edit_new_member" required>
-            <optgroup label="Anh em trực nhật 7h30 (8 người)">
+            <optgroup label="Anh em trực nhật 7h30 (7 người)">
               {% for m in duty_members %}
                 <option value="{{ m }}">{{ m }}</option>
               {% endfor %}

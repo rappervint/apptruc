@@ -60,17 +60,17 @@ def inject_theme():
     return dict(theme=current_theme, all_themes=THEMES_CATALOG)
 
 
-# 8 người cố định trực nhật vệ sinh 7h30 sáng
-DUTY_MEMBERS = ['Vinh', 'Dĩ', 'Ân', 'Bảo', 'Nguyên', 'Lợi', 'Thái', 'Duy']
+# 7 người cố định trực nhật vệ sinh 7h30 sáng
+DUTY_MEMBERS = ['Vinh', 'Dĩ', 'Bảo', 'Nguyên', 'Lợi', 'Thái', 'Duy']
 # 2 nhân viên tại Trần Bình Auto không trực nhật nhưng vẫn báo xin nghỉ bình thường
 NON_DUTY_STAFF = ['Bảo Mập', 'Phát']
-# Danh sách tất cả 10 nhân sự tại Trần Bình Auto
+# Danh sách tất cả 9 nhân sự tại Trần Bình Auto
 ALL_STAFF = DUTY_MEMBERS + NON_DUTY_STAFF
 
 # Mốc bắt đầu gốc: Nguyên (index 4) trực ngày 16/10/2026
 MEMBERS = DUTY_MEMBERS
 BASE_DATE = date(2026, 10, 16)
-BASE_INDEX = 4  # 0: Vinh, 1: Dĩ, 2: Ân, 3: Bảo, 4: Nguyên, 5: Lợi, 6: Thái, 7: Duy
+BASE_INDEX = 3  # 0: Vinh, 1: Dĩ, 2: Bảo, 3: Nguyên, 4: Lợi, 5: Thái, 6: Duy
 
 def get_db():
     conn = sqlite3.connect(DB_NAME)
@@ -108,7 +108,7 @@ def init_db():
                 UNIQUE(leave_date, member_name)
             )
         ''')
-        # Bảng lưu mốc xoay tua checkpoint để bảo toàn vòng lặp 8 người khi lưu trữ ca nghỉ cũ
+        # Bảng lưu mốc xoay tua checkpoint để bảo toàn vòng lặp 7 người khi lưu trữ ca nghỉ cũ
         conn.execute('''
             CREATE TABLE IF NOT EXISTS rotation_checkpoint (
                 id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -193,7 +193,7 @@ def cleanup_and_advance_checkpoint():
                 if d_str in holidays:
                     continue
                     
-                # Ngày làm việc: tìm người tiếp theo trong 8 người trực nhật không xin nghỉ
+                # Ngày làm việc: tìm người tiếp theo trong 7 người trực nhật không xin nghỉ
                 day_leave_names = past_leaves.get(d_str, [])
                 for _ in range(len(DUTY_MEMBERS)):
                     candidate = DUTY_MEMBERS[cycle_idx % len(DUTY_MEMBERS)]
@@ -229,7 +229,7 @@ def get_current_checkpoint():
     return BASE_DATE, BASE_INDEX
 
 def get_schedule(days_ahead=21):
-    """Tính toán lịch trực cho n ngày tới tính từ hôm nay cho 8 người trực nhật"""
+    """Tính toán lịch trực cho n ngày tới tính từ hôm nay cho 7 người trực nhật"""
     today = get_vn_today()
     start_date, start_cycle_index = get_current_checkpoint()
     
@@ -281,7 +281,7 @@ def get_schedule(days_ahead=21):
         assigned_person = None
         skipped_for_duty = []
         
-        # Xoay tua trong 8 người trực nhật
+        # Xoay tua trong 7 người trực nhật
         for _ in range(len(DUTY_MEMBERS)):
             candidate = DUTY_MEMBERS[current_cycle_index % len(DUTY_MEMBERS)]
             current_cycle_index += 1
@@ -898,12 +898,12 @@ def parse_with_gemini(text, today):
     prompt = f"""
 Bạn là trợ lý AI trích xuất thông tin xin nghỉ việc cho Trần Bình Auto.
 Hôm nay là: {today.strftime('%Y-%m-%d')} ({today.strftime('%A')}).
-Danh sách 10 nhân sự hợp lệ: {', '.join(ALL_STAFF)}.
+Danh sách 9 nhân sự hợp lệ: {', '.join(ALL_STAFF)}.
 Tin nhắn của nhân viên: "{text}"
 
 Yêu cầu: Hãy phân tích và trả về DUY NHẤT một đối tượng JSON:
 {{
-  "member_name": "Tên chính xác trong danh sách 10 nhân sự hoặc null",
+  "member_name": "Tên chính xác trong danh sách 9 nhân sự hoặc null",
   "leave_dates": ["YYYY-MM-DD", ...],
   "reason": "Lý do xin nghỉ"
 }}
@@ -1204,12 +1204,12 @@ def parse_with_ollama(text, today):
     prompt = f"""
 Bạn là trợ lý AI trích xuất thông tin xin nghỉ việc cho Trần Bình Auto.
 Hôm nay là: {today.strftime('%Y-%m-%d')} ({today.strftime('%A')}).
-Danh sách 10 nhân sự hợp lệ: {', '.join(ALL_STAFF)}.
+Danh sách 9 nhân sự hợp lệ: {', '.join(ALL_STAFF)}.
 Tin nhắn của nhân viên: "{text}"
 
 Yêu cầu: Hãy phân tích và trả về DUY NHẤT một đối tượng JSON:
 {{
-  "member_name": "Tên chính xác trong danh sách 10 nhân sự",
+  "member_name": "Tên chính xác trong danh sách 9 nhân sự",
   "leave_dates": ["YYYY-MM-DD", ...],
   "reason": "Lý do xin nghỉ"
 }}
@@ -1285,7 +1285,7 @@ def api_ai_parse_leave():
 
     m_name, d_obj, reason, engine = ai_parse_message(message)
     if not m_name:
-        return jsonify({'success': False, 'error': 'Chưa nhận diện được tên nhân viên trong tin nhắn (Phải thuộc 10 nhân sự của cửa hàng)'})
+        return jsonify({'success': False, 'error': 'Chưa nhận diện được tên nhân viên trong tin nhắn (Phải thuộc 9 nhân sự của cửa hàng)'})
     if not d_obj:
         return jsonify({'success': False, 'error': 'Chưa nhận diện được ngày xin nghỉ (Ví dụ: 25/10/2026, ngày mai, thứ hai tuần sau)'})
 
@@ -1566,9 +1566,9 @@ def answer_schedule_query(query):
     llm_prompt = f"""
 Bạn là trợ lý AI quản lý lịch trực nhật vệ sinh 7h30 sáng và theo dõi ngày nghỉ tại "Trần Bình Auto".
 Hôm nay là: {today.strftime('%d/%m/%Y')} ({weekday_vn_map.get(today.strftime('%A'))}).
-Danh sách 8 người trực nhật vệ sinh: {', '.join(DUTY_MEMBERS)}.
+Danh sách 7 người trực nhật vệ sinh: {', '.join(DUTY_MEMBERS)}.
 Nhân sự không trực nhật: {', '.join(NON_DUTY_STAFF)}.
-Toàn bộ 10 nhân sự: {', '.join(ALL_STAFF)}.
+Toàn bộ 9 nhân sự: {', '.join(ALL_STAFF)}.
 
 Lịch phân công trực nhật 14 ngày tới:
 {ctx}
@@ -1596,9 +1596,9 @@ Khả năng & Tính cách của bạn:
 1. Bạn là Google Gemini thực thụ: Có đầy đủ khả năng tán gẫu, trò chuyện phiếm, chém gió, tâm sự, hỏi thăm, kể chuyện, đùa vui, tư vấn xe cộ, kiến thức đời sống... hoàn toàn tự nhiên và sinh động như Gemini thông thường.
 2. Dữ liệu thực tế tiệm Trần Bình Auto:
    - Hôm nay là ngày {today.strftime('%d/%m/%Y')} ({weekday_vn_map.get(today.strftime('%A'))}).
-   - 8 anh em trực nhật 7h30 sáng: {', '.join(DUTY_MEMBERS)}.
+   - 7 anh em trực nhật 7h30 sáng: {', '.join(DUTY_MEMBERS)}.
    - 2 nhân sự không trực nhật: {', '.join(NON_DUTY_STAFF)}.
-   - Toàn bộ 10 thành viên: {', '.join(ALL_STAFF)}.
+   - Toàn bộ 9 thành viên: {', '.join(ALL_STAFF)}.
 3. Khi người dùng hỏi về tiệm, lịch trực, ai nghỉ, xin nghỉ: Hãy tra cứu các dữ liệu nội bộ được cung cấp để trả lời chính xác, chu đáo.
 4. Khi người dùng trò chuyện phiếm, than thở, chào hỏi, đùa vui hoặc hỏi bất kỳ chủ đề gì khác: Hãy nhiệt tình trò chuyện, chia sẻ, động viên, hài hước và ấm áp như một người bạn thân thiết!
 5. Xưng hô thân mật: "mình" - "bạn", hoặc "em" - "anh", gọi Admin là "Sếp". Dùng nhiều emoji vui nhộn 🚗 ✨ 😊.
@@ -1684,7 +1684,7 @@ Tin nhắn của người dùng: "{query_clean}"
         return (
             "⏰ <strong>Quy định trực nhật vệ sinh tại tiệm:</strong><br>"
             "• <strong>Giờ bắt đầu:</strong> Đúng <strong>7h30 sáng</strong> mỗi ngày.<br>"
-            "• <strong>Đội trực chính (8 người luân phiên):</strong> Vinh, Dĩ, Ân, Bảo, Nguyên, Lợi, Thái, Duy.<br>"
+            "• <strong>Đội trực chính (7 người luân phiên):</strong> Vinh, Dĩ, Bảo, Nguyên, Lợi, Thái, Duy.<br>"
             "• <strong>2 nhân sự không trực nhật:</strong> Bảo Mập, Phát.<br>"
             "• <strong>Cơ chế tự động:</strong> Nếu đến lượt ai mà người đó xin nghỉ hoặc tiệm đóng cửa, hệ thống sẽ <strong>tự động đôn người kế tiếp</strong> lên trực thay.<br>"
             f"👇 Bạn có thể tra cứu nhanh:{chips}"
@@ -1695,10 +1695,10 @@ Tin nhắn của người dùng: "{query_clean}"
         today_leaves = [l for l in leaves_summary if l['leave_date'] == today_str]
         if not today_leaves:
             chips = make_ai_chips([("🔔 Ai trực 7h30 sáng?", "Hôm nay ai trực?")])
-            return f"🏢 Hôm nay ({today.strftime('%d/%m/%Y')}): Cả <strong>10 anh em</strong> đều đi làm đầy đủ, không có ai xin nghỉ!{chips}", engine
+            return f"🏢 Hôm nay ({today.strftime('%d/%m/%Y')}): Cả <strong>9 anh em</strong> đều đi làm đầy đủ, không có ai xin nghỉ!{chips}", engine
         else:
             leave_names = ", ".join([f"<strong>{l['member_name']}</strong>" for l in today_leaves])
-            work_count = 10 - len(today_leaves)
+            work_count = len(ALL_STAFF) - len(today_leaves)
             return f"🏢 Hôm nay ({today.strftime('%d/%m/%Y')}): Có {leave_names} xin nghỉ ({len(today_leaves)} người). Còn lại <strong>{work_count} anh em</strong> đi làm bình thường.", engine
 
     # 5. Hỏi về lịch trực của bản thân (Người dùng xưng tôi, em, mình... mà không nêu tên)
@@ -1804,7 +1804,7 @@ Tin nhắn của người dùng: "{query_clean}"
             # Kiểm tra xem ngày đó tiệm có đóng cửa không
             holiday_match = next((h for h in shop_holidays_rows if h['holiday_date'] == d_str), None)
             if holiday_match:
-                return f"🏢 Vào <strong>{target_label}</strong> ({disp_d}, {w_vn}): <strong>Tiệm đóng cửa nghỉ lễ</strong> ({holiday_match['reason']}). Toàn bộ 10 anh em đều được nghỉ!", engine
+                return f"🏢 Vào <strong>{target_label}</strong> ({disp_d}, {w_vn}): <strong>Tiệm đóng cửa nghỉ lễ</strong> ({holiday_match['reason']}). Toàn bộ 9 anh em đều được nghỉ!", engine
 
             on_date_leaves = [l for l in leaves_summary if l['leave_date'] == d_str]
             if not on_date_leaves:
@@ -1815,7 +1815,7 @@ Tin nhắn của người dùng: "{query_clean}"
 
         # D. Hỏi tổng quát chung (VD: "Có ai xin nghỉ không?", "Dạo này ai nghỉ?", "Danh sách xin nghỉ")
         if not leaves_summary:
-            return "🌴 Hiện tại cả 10 anh em đều đang có lịch đi làm đầy đủ, <strong>không có ai xin nghỉ</strong> sắp tới!", engine
+            return "🌴 Hiện tại cả 9 anh em đều đang có lịch đi làm đầy đủ, <strong>không có ai xin nghỉ</strong> sắp tới!", engine
         lines = [f"• 👤 <strong>{item['member_name']}</strong> nghỉ ngày <strong>{item['display_date']}</strong> ({item['weekday_vn']}) — Lý do: <em>{item['reason']}</em>" for item in leaves_summary[:6]]
         return f"📋 Danh sách các ca xin nghỉ sắp tới tại Trần Bình Auto ({len(leaves_summary)} ca):<br>" + "<br>".join(lines), engine
 
@@ -2179,7 +2179,7 @@ def api_ai_chat_schedule():
                     near_disp = ', '.join([d.strftime('%d/%m') for d in near_dates])
                     near_prefix = f"⚠️ <em>Lưu ý: Các ngày cận ({near_disp}) đã được loại bỏ do quy định không nhận đơn cận ngày.</em><br>"
 
-                role_prompt = "Sếp muốn duyệt cho ai trong 10 anh em Trần Bình Auto nghỉ vậy ạ?" if admin_mode else "Bạn là ai trong 10 anh em Trần Bình Auto? Vui lòng bấm chọn tên của bạn bên dưới để tạo đơn ngay nhé:"
+                role_prompt = "Sếp muốn duyệt cho ai trong 9 anh em Trần Bình Auto nghỉ vậy ạ?" if admin_mode else "Bạn là ai trong 9 anh em Trần Bình Auto? Vui lòng bấm chọn tên của bạn bên dưới để tạo đơn ngay nhé:"
                 prefix_cmd = "Cho " if admin_mode else ""
                 chips = make_ai_chips([(f"👤 {m}", f"{prefix_cmd}{m} xin nghỉ ngày {dates_disp}") for m in ALL_STAFF])
                 return jsonify({
@@ -2218,7 +2218,7 @@ def api_ai_chat_schedule():
                         ("👑 Cho Vinh nghỉ hôm nay", "Cho Vinh nghỉ hôm nay"),
                         ("👑 Cho Bảo Mập nghỉ ngày mai", "Cho Bảo Mập nghỉ ngày mai"),
                         ("👑 Cho Thái nghỉ mai & mốt", "Cho Thái nghỉ ngày mai và ngày mốt"),
-                        ("👑 Cho Ân nghỉ 3 ngày", "Cho Ân nghỉ 3 ngày từ ngày mai"),
+                        ("👑 Cho Dĩ nghỉ 3 ngày", "Cho Dĩ nghỉ 3 ngày từ ngày mai"),
                     ])
                     return jsonify({
                         'success': True,

@@ -1271,7 +1271,7 @@
         {% if today_leaves %}
           Hôm nay có: <strong style="color:{{ theme.colors.accent }};">{{ today_leaves | map(attribute="member_name") | join(", ") }}</strong> xin nghỉ
         {% else %}
-          Hôm nay: <strong style="color:#4ade80;">Không có ai nghỉ</strong> (Cả 10 anh em đều đi làm {{ theme.icons.sub }})
+          Hôm nay: <strong style="color:#4ade80;">Không có ai nghỉ</strong> (Cả 9 anh em đều đi làm {{ theme.icons.sub }})
         {% endif %}
       </p>
     {% else %}
@@ -1358,7 +1358,7 @@
     <!-- Bảng danh sách lịch dự kiến 21 ngày tới -->
     <div class="section-title">
       <span>Lịch Dự Kiến Các Ngày Tới</span>
-      <span style="font-size: 0.82rem; font-weight: 600; color: var(--text-muted);">8 anh em xoay tua vòng tròn</span>
+      <span style="font-size: 0.82rem; font-weight: 600; color: var(--text-muted);">7 anh em xoay tua vòng tròn</span>
     </div>
 
     <div class="table-container">
@@ -1524,7 +1524,7 @@
         <div class="form-group">
           <label>👤 Chọn người xin nghỉ:</label>
           <select name="member_name" id="member_select" required onchange="updateDateInputMinForMember(); checkLiveConflict();">
-            <optgroup label="Anh em trực nhật 7h30 (8 người)">
+            <optgroup label="Anh em trực nhật 7h30 (7 người)">
               {% for m in duty_members %}
                 <option value="{{ m }}">{{ m }}</option>
               {% endfor %}
@@ -1700,7 +1700,7 @@
       <div class="empty-state" style="text-align: center; padding: 36px 16px; color: var(--text-muted);">
         <div style="font-size: 2.2rem; margin-bottom: 8px;">{{ theme.icons.main }}</div>
         <p><strong style="color: {{ theme.colors.accent }};">Hiện tại không có ai xin nghỉ sắp tới!</strong></p>
-        <p style="font-size: 0.85rem; margin-top: 4px; color: {{ theme.colors.text_muted }};">Cả 10 anh em đều đang có lịch đi làm đầy đủ {{ theme.icons.sub }}.</p>
+        <p style="font-size: 0.85rem; margin-top: 4px; color: {{ theme.colors.text_muted }};">Cả 9 anh em đều đang có lịch đi làm đầy đủ {{ theme.icons.sub }}.</p>
       </div>
       {% endif %}
     </div>
@@ -1766,7 +1766,7 @@
           const leaveNames = '{{ today_leaves | map(attribute="member_name") | join(", ") }}';
           if (pageSubtitle) pageSubtitle.innerHTML = 'Hôm nay có: <strong style="color:{{ theme.colors.accent }};">' + leaveNames + '</strong> xin nghỉ';
         {% else %}
-          if (pageSubtitle) pageSubtitle.innerHTML = 'Hôm nay: <strong style="color:#4ade80;">Không có ai nghỉ</strong> (Cả 10 anh em đều đi làm {{ theme.icons.main }})';
+          if (pageSubtitle) pageSubtitle.innerHTML = 'Hôm nay: <strong style="color:#4ade80;">Không có ai nghỉ</strong> (Cả 9 anh em đều đi làm {{ theme.icons.main }})';
         {% endif %}
         document.title = 'Hôm Nay Ai Nghỉ? — {{ theme.name }}';
       }
@@ -2470,7 +2470,7 @@
         <div class="form-group">
           <label>Nhân viên xin nghỉ:</label>
           <select name="new_member_name" id="edit_new_member" required>
-            <optgroup label="Anh em trực nhật 7h30 (8 người)">
+            <optgroup label="Anh em trực nhật 7h30 (7 người)">
               {% for m in duty_members %}
                 <option value="{{ m }}">{{ m }}</option>
               {% endfor %}
