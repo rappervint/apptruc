@@ -67,10 +67,10 @@ NON_DUTY_STAFF = ['Bảo Mập', 'Phát']
 # Danh sách tất cả 9 nhân sự tại Trần Bình Auto
 ALL_STAFF = DUTY_MEMBERS + NON_DUTY_STAFF
 
-# Mốc bắt đầu: Vinh trực ngày 03/11/2026 (7 người: Vinh -> Dĩ -> Bảo -> Nguyên -> Lợi -> Thái -> Duy)
+# Mốc bắt đầu: Dĩ trực ngày 26/11/2026 (7 người: Vinh -> Dĩ -> Bảo -> Nguyên -> Lợi -> Thái -> Duy)
 MEMBERS = DUTY_MEMBERS
-BASE_DATE = date(2026, 11, 3)
-BASE_INDEX = 0  # 0: Vinh (Hôm nay 03/11/2026), 1: Dĩ, 2: Bảo, 3: Nguyên, 4: Lợi, 5: Thái, 6: Duy
+BASE_DATE = date(2026, 11, 26)
+BASE_INDEX = 1  # 0: Vinh, 1: Dĩ (Hôm nay 26/11/2026), 2: Bảo, 3: Nguyên, 4: Lợi, 5: Thái, 6: Duy
 
 def get_db():
     conn = sqlite3.connect(DB_NAME)
@@ -154,6 +154,18 @@ def init_db():
                     next_cycle_index = 0
             ''')
             conn.execute("INSERT OR REPLACE INTO sys_migrations (id, applied_at) VALUES ('sync_vinh_today_20261103_v3', datetime('now'))")
+
+        # Migration: Căn chỉnh lại mốc trực (Đảm bảo hôm nay 26/11/2026 người trực chính xác là DĨ)
+        mig_di = conn.execute("SELECT id FROM sys_migrations WHERE id = 'sync_di_today_20261126'").fetchone()
+        if not mig_di:
+            conn.execute('''
+                INSERT INTO rotation_checkpoint (id, checkpoint_date, next_cycle_index)
+                VALUES (1, '2026-11-26', 1)
+                ON CONFLICT(id) DO UPDATE SET
+                    checkpoint_date = '2026-11-26',
+                    next_cycle_index = 1
+            ''')
+            conn.execute("INSERT OR REPLACE INTO sys_migrations (id, applied_at) VALUES ('sync_di_today_20261126', datetime('now'))")
         conn.commit()
 
 init_db()
