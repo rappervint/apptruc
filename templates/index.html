@@ -1271,7 +1271,7 @@
         {% if today_leaves %}
           Hôm nay có: <strong style="color:{{ theme.colors.accent }};">{{ today_leaves | map(attribute="member_name") | join(", ") }}</strong> xin nghỉ
         {% else %}
-          Hôm nay: <strong style="color:#4ade80;">Không có ai nghỉ</strong> (Cả 9 anh em đều đi làm {{ theme.icons.sub }})
+          Hôm nay: <strong style="color:#4ade80;">Không có ai nghỉ</strong> (Cả {{ all_staff|length }} anh em đều đi làm {{ theme.icons.sub }})
         {% endif %}
       </p>
     {% else %}
@@ -1361,9 +1361,16 @@
     </div>
 
     <!-- Bảng danh sách lịch dự kiến 21 ngày tới -->
-    <div class="section-title">
+    <div class="section-title" style="flex-wrap: wrap; gap: 8px;">
       <span>Lịch Dự Kiến Các Ngày Tới</span>
-      <span style="font-size: 0.82rem; font-weight: 600; color: var(--text-muted);">7 anh em xoay tua vòng tròn</span>
+      <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+        <span style="font-size: 0.82rem; font-weight: 600; color: var(--text-muted);">{{ duty_members|length }} anh em xoay tua vòng tròn</span>
+        {% if is_admin %}
+          <button type="button" onclick="openManageDutyMembersModal()" style="background: {{ theme.colors.primary_glow }}; border: 1px solid {{ theme.colors.border_focus }}; color: {{ theme.colors.highlight }}; padding: 4px 10px; border-radius: 10px; font-size: 0.78rem; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; touch-action: manipulation;">
+            👥 Quản lý người trực
+          </button>
+        {% endif %}
+      </div>
     </div>
 
     <div class="table-container">
@@ -1529,7 +1536,7 @@
         <div class="form-group">
           <label>👤 Chọn người xin nghỉ:</label>
           <select name="member_name" id="member_select" required onchange="updateDateInputMinForMember(); checkLiveConflict();">
-            <optgroup label="Anh em trực nhật 7h30 (7 người)">
+            <optgroup label="Anh em trực nhật 7h30 ({{ duty_members|length }} người)">
               {% for m in duty_members %}
                 <option value="{{ m }}">{{ m }}</option>
               {% endfor %}
@@ -1705,7 +1712,7 @@
       <div class="empty-state" style="text-align: center; padding: 36px 16px; color: var(--text-muted);">
         <div style="font-size: 2.2rem; margin-bottom: 8px;">{{ theme.icons.main }}</div>
         <p><strong style="color: {{ theme.colors.accent }};">Hiện tại không có ai xin nghỉ sắp tới!</strong></p>
-        <p style="font-size: 0.85rem; margin-top: 4px; color: {{ theme.colors.text_muted }};">Cả 9 anh em đều đang có lịch đi làm đầy đủ {{ theme.icons.sub }}.</p>
+        <p style="font-size: 0.85rem; margin-top: 4px; color: {{ theme.colors.text_muted }};">Cả {{ all_staff|length }} anh em đều đang có lịch đi làm đầy đủ {{ theme.icons.sub }}.</p>
       </div>
       {% endif %}
     </div>
@@ -1721,6 +1728,9 @@
 
     <div class="footer-actions">
       {% if is_admin %}
+        <button type="button" class="top-btn" onclick="openManageDutyMembersModal()" style="background: rgba(255,255,255,0.12); border: 1.5px solid var(--border-focus); color: #fff; padding: 6px 14px; border-radius: 20px; font-size: 0.8rem; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 2px 8px rgba(0,0,0,0.3); touch-action: manipulation;">
+          👥 Quản Lý Người Trực
+        </button>
         <button type="button" class="top-btn" onclick="openSetTodayDutyModal()" style="background: rgba(255,255,255,0.12); border: 1.5px solid var(--border-focus); color: #fff; padding: 6px 14px; border-radius: 20px; font-size: 0.8rem; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 2px 8px rgba(0,0,0,0.3); touch-action: manipulation;">
           🔄 Chỉnh Người Trực
         </button>
@@ -1774,7 +1784,7 @@
           const leaveNames = '{{ today_leaves | map(attribute="member_name") | join(", ") }}';
           if (pageSubtitle) pageSubtitle.innerHTML = 'Hôm nay có: <strong style="color:{{ theme.colors.accent }};">' + leaveNames + '</strong> xin nghỉ';
         {% else %}
-          if (pageSubtitle) pageSubtitle.innerHTML = 'Hôm nay: <strong style="color:#4ade80;">Không có ai nghỉ</strong> (Cả 9 anh em đều đi làm {{ theme.icons.main }})';
+          if (pageSubtitle) pageSubtitle.innerHTML = 'Hôm nay: <strong style="color:#4ade80;">Không có ai nghỉ</strong> (Cả {{ all_staff|length }} anh em đều đi làm {{ theme.icons.main }})';
         {% endif %}
         document.title = 'Hôm Nay Ai Nghỉ? — {{ theme.name }}';
       }
@@ -2478,7 +2488,7 @@
         <div class="form-group">
           <label>Nhân viên xin nghỉ:</label>
           <select name="new_member_name" id="edit_new_member" required>
-            <optgroup label="Anh em trực nhật 7h30 (7 người)">
+            <optgroup label="Anh em trực nhật 7h30 ({{ duty_members|length }} người)">
               {% for m in duty_members %}
                 <option value="{{ m }}">{{ m }}</option>
               {% endfor %}
@@ -2718,8 +2728,173 @@
     </div>
   </div>
 
+  <!-- MODAL QUẢN LÝ DANH SÁCH & THỨ TỰ NGƯỜI TRỰC NHẬT (CHỈ ADMIN) -->
+  <div id="manage-duty-members-modal" class="theme-modal-backdrop">
+    <div class="theme-modal-dialog" style="max-width: 520px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; border-bottom:1px solid {{ theme.colors.border }}; padding-bottom:10px;">
+        <div>
+          <h3 style="font-size:1.1rem; color:{{ theme.colors.highlight }}; font-weight:800; display:flex; align-items:center; gap:8px; margin:0;">
+            👥 Quản Lý Danh Sách & Thứ Tự Trực
+          </h3>
+          <p style="font-size:0.78rem; color:{{ theme.colors.text_muted }}; margin-top:4px; margin-bottom:0;">
+            Thêm người mới, xóa bớt hoặc sắp xếp lại thứ tự xoay tua trực nhật 7h30.
+          </p>
+        </div>
+        <button type="button" onclick="closeManageDutyMembersModal()" style="border:none; background:transparent; font-size:1.4rem; cursor:pointer; color:#94a3b8; padding:4px 8px;">✕</button>
+      </div>
+
+      <!-- Form thêm người trực mới -->
+      <form action="/admin/duty-members/add" method="POST" style="display:flex; gap:8px; margin-bottom:14px;">
+        <input type="text" name="member_name" placeholder="Nhập tên thành viên mới vào trực..." required maxlength="40" style="flex:1; padding:10px 12px; font-size:0.9rem;">
+        <button type="submit" class="btn btn-primary" style="width:auto; padding:10px 16px; font-size:0.86rem; white-space:nowrap;">
+          ➕ Thêm
+        </button>
+      </form>
+
+      <!-- Danh sách sắp xếp vị trí & xóa -->
+      <div id="duty-members-sortable-list" style="overflow-y:auto; max-height:42vh; display:flex; flex-direction:column; gap:8px; padding-right:2px; margin-bottom:12px;"></div>
+
+      <!-- Form ẩn để xóa thành viên -->
+      <form action="/admin/duty-members/remove" method="POST" id="remove-duty-member-form" style="display:none;">
+        <input type="hidden" name="member_name" id="remove-duty-member-input">
+      </form>
+
+      <!-- Form lưu thứ tự mới -->
+      <form action="/admin/duty-members/reorder" method="POST" id="reorder-duty-members-form">
+        <input type="hidden" name="order" id="reorder-duty-members-input">
+        <div style="background: rgba(255,255,255,0.05); border: 1px solid {{ theme.colors.border }}; border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; font-size: 0.8rem; line-height: 1.45;">
+          <div style="font-weight: 700; color: {{ theme.colors.highlight }}; margin-bottom: 3px;">🔄 Vòng xoay tua:</div>
+          <div id="manage-order-preview" style="color: {{ theme.colors.text }};"></div>
+        </div>
+        <div style="display:flex; gap:10px; justify-content:flex-end;">
+          <button type="button" class="btn btn-light" style="width:auto; padding:9px 16px; font-size:0.86rem;" onclick="closeManageDutyMembersModal()">Đóng</button>
+          <button type="submit" id="save-duty-order-btn" class="btn btn-primary" style="width:auto; padding:9px 18px; font-size:0.86rem; opacity:0.55;" disabled>
+            💾 Lưu Thứ Tự Mới
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <script>
     const adminDutyMembers = {{ duty_members | tojson }};
+    const todayAssignedName = {{ (today_duty.assigned if today_duty and today_duty.assigned else '') | tojson }};
+    let editableDutyOrder = [...adminDutyMembers];
+
+    function renderManageDutyList() {
+      const container = document.getElementById('duty-members-sortable-list');
+      const preview = document.getElementById('manage-order-preview');
+      const orderInput = document.getElementById('reorder-duty-members-input');
+      const saveBtn = document.getElementById('save-duty-order-btn');
+      if (!container) return;
+
+      container.innerHTML = '';
+      editableDutyOrder.forEach((name, idx) => {
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:8px; padding:9px 12px; background:rgba(255,255,255,0.05); border:1px solid {{ theme.colors.border }}; border-radius:10px;';
+
+        const left = document.createElement('div');
+        left.style.cssText = 'display:flex; align-items:center; gap:8px; min-width:0; flex:1;';
+
+        const posBadge = document.createElement('span');
+        posBadge.textContent = `#${idx + 1}`;
+        posBadge.style.cssText = 'font-size:0.75rem; font-weight:800; color:{{ theme.colors.highlight }}; background:{{ theme.colors.primary_glow }}; border:1px solid {{ theme.colors.border_focus }}; padding:2px 7px; border-radius:8px; flex-shrink:0;';
+
+        const nameEl = document.createElement('strong');
+        nameEl.textContent = name;
+        nameEl.style.cssText = 'font-size:0.92rem; color:{{ theme.colors.text }}; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
+
+        left.appendChild(posBadge);
+        left.appendChild(nameEl);
+
+        if (name === todayAssignedName) {
+          const todayTag = document.createElement('span');
+          todayTag.textContent = 'Trực hôm nay';
+          todayTag.style.cssText = 'font-size:0.68rem; font-weight:700; background:rgba(16,185,129,0.22); border:1px solid rgba(16,185,129,0.5); color:#6ee7b7; padding:2px 7px; border-radius:8px; flex-shrink:0;';
+          left.appendChild(todayTag);
+        }
+
+        const actions = document.createElement('div');
+        actions.style.cssText = 'display:flex; align-items:center; gap:5px; flex-shrink:0;';
+
+        const upBtn = document.createElement('button');
+        upBtn.type = 'button';
+        upBtn.textContent = '▲';
+        upBtn.title = 'Đẩy lên trước';
+        upBtn.disabled = (idx === 0);
+        upBtn.style.cssText = `padding:5px 9px; border-radius:8px; border:1px solid {{ theme.colors.border }}; background:{{ theme.colors.bg }}; color:{{ theme.colors.text }}; font-size:0.75rem; font-weight:800; cursor:${idx === 0 ? 'not-allowed' : 'pointer'}; opacity:${idx === 0 ? '0.35' : '1'};`;
+        upBtn.onclick = () => moveDutyMember(idx, -1);
+
+        const downBtn = document.createElement('button');
+        downBtn.type = 'button';
+        downBtn.textContent = '▼';
+        downBtn.title = 'Đẩy xuống sau';
+        downBtn.disabled = (idx === editableDutyOrder.length - 1);
+        downBtn.style.cssText = `padding:5px 9px; border-radius:8px; border:1px solid {{ theme.colors.border }}; background:{{ theme.colors.bg }}; color:{{ theme.colors.text }}; font-size:0.75rem; font-weight:800; cursor:${idx === editableDutyOrder.length - 1 ? 'not-allowed' : 'pointer'}; opacity:${idx === editableDutyOrder.length - 1 ? '0.35' : '1'};`;
+        downBtn.onclick = () => moveDutyMember(idx, 1);
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.textContent = '🗑️';
+        delBtn.title = 'Xóa khỏi danh sách trực';
+        delBtn.disabled = (editableDutyOrder.length <= 1);
+        delBtn.style.cssText = `padding:5px 8px; border-radius:8px; border:1px solid rgba(239,68,68,0.45); background:rgba(220,38,38,0.22); color:#fca5a5; font-size:0.78rem; cursor:${editableDutyOrder.length <= 1 ? 'not-allowed' : 'pointer'}; opacity:${editableDutyOrder.length <= 1 ? '0.35' : '1'};`;
+        delBtn.onclick = () => removeDutyMember(name);
+
+        actions.appendChild(upBtn);
+        actions.appendChild(downBtn);
+        actions.appendChild(delBtn);
+
+        row.appendChild(left);
+        row.appendChild(actions);
+        container.appendChild(row);
+      });
+
+      if (preview) {
+        preview.textContent = editableDutyOrder.join(' → ');
+      }
+      if (orderInput) {
+        orderInput.value = JSON.stringify(editableDutyOrder);
+      }
+      if (saveBtn) {
+        const changed = JSON.stringify(editableDutyOrder) !== JSON.stringify(adminDutyMembers);
+        saveBtn.disabled = !changed;
+        saveBtn.style.opacity = changed ? '1' : '0.55';
+      }
+    }
+
+    function moveDutyMember(idx, delta) {
+      const target = idx + delta;
+      if (target < 0 || target >= editableDutyOrder.length) return;
+      const tmp = editableDutyOrder[idx];
+      editableDutyOrder[idx] = editableDutyOrder[target];
+      editableDutyOrder[target] = tmp;
+      renderManageDutyList();
+    }
+
+    function removeDutyMember(name) {
+      if (editableDutyOrder.length <= 1) return;
+      if (!confirm(`ADMIN: Bạn có chắc muốn xóa "${name}" khỏi danh sách trực nhật?`)) return;
+      const form = document.getElementById('remove-duty-member-form');
+      const input = document.getElementById('remove-duty-member-input');
+      if (form && input) {
+        input.value = name;
+        form.submit();
+      }
+    }
+
+    function openManageDutyMembersModal() {
+      editableDutyOrder = [...adminDutyMembers];
+      renderManageDutyList();
+      const modal = document.getElementById('manage-duty-members-modal');
+      if (modal) modal.style.display = 'flex';
+    }
+
+    function closeManageDutyMembersModal() {
+      const modal = document.getElementById('manage-duty-members-modal');
+      if (modal) modal.style.display = 'none';
+    }
+
     function updateRotationPreview() {
       const sel = document.getElementById('today-duty-select');
       const box = document.getElementById('rotation-preview-text');
@@ -2774,6 +2949,10 @@
       const dutyModal = document.getElementById('set-today-duty-modal');
       if (e.target === dutyModal) {
         closeSetTodayDutyModal();
+      }
+      const manageModal = document.getElementById('manage-duty-members-modal');
+      if (e.target === manageModal) {
+        closeManageDutyMembersModal();
       }
     });
   </script>

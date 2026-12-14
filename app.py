@@ -60,14 +60,15 @@ def inject_theme():
     return dict(theme=current_theme, all_themes=THEMES_CATALOG)
 
 
-# 7 người cố định trực nhật vệ sinh 7h30 sáng
-DUTY_MEMBERS = ['Vinh', 'Dĩ', 'Bảo', 'Nguyên', 'Lợi', 'Thái', 'Duy']
+# 7 người mặc định trực nhật vệ sinh 7h30 sáng (lưu động trong DB bảng duty_members)
+DEFAULT_DUTY_MEMBERS = ['Vinh', 'Dĩ', 'Bảo', 'Nguyên', 'Lợi', 'Thái', 'Duy']
+DUTY_MEMBERS = list(DEFAULT_DUTY_MEMBERS)
 # 2 nhân viên tại Trần Bình Auto không trực nhật nhưng vẫn báo xin nghỉ bình thường
 NON_DUTY_STAFF = ['Bảo Mập', 'Phát']
-# Danh sách tất cả 9 nhân sự tại Trần Bình Auto
-ALL_STAFF = DUTY_MEMBERS + NON_DUTY_STAFF
+# Danh sách tất cả nhân sự tại Trần Bình Auto
+ALL_STAFF = DUTY_MEMBERS + [s for s in NON_DUTY_STAFF if s not in DUTY_MEMBERS]
 
-# Mốc bắt đầu: Dĩ trực ngày 26/11/2026 (7 người: Vinh -> Dĩ -> Bảo -> Nguyên -> Lợi -> Thái -> Duy)
+# Mốc bắt đầu: Dĩ trực ngày 26/11/2026
 MEMBERS = DUTY_MEMBERS
 BASE_DATE = date(2026, 11, 26)
 BASE_INDEX = 1  # 0: Vinh, 1: Dĩ (Hôm nay 26/11/2026), 2: Bảo, 3: Nguyên, 4: Lợi, 5: Thái, 6: Duy
@@ -77,7 +78,25 @@ def get_db():
     conn.row_factory = sqlite3.Row
     return conn
 
-def init_db():
+def init_db()
+
+def sync_duty_members():
+    """Đồng bộ danh sách DUTY_MEMBERS và ALL_STAFF từ bảng duty_members trong SQLite"""
+    try:
+        with get_db() as conn:
+            rows = conn.execute('SELECT name FROM duty_members ORDER BY position ASC, rowid ASC').fetchall()
+        if rows:
+            names = [r['name'] for r in rows]
+            DUTY_MEMBERS[:] = names
+            ALL_STAFF[:] = names + [s for s in NON_DUTY_STAFF if s not in names]
+    except Exception:
+        pass
+
+sync_duty_members()
+
+@app.before_request
+def before_request_sync_members():
+    sync_duty_members():
     with get_db() as conn:
         # Bảng lưu ngày tiệm đóng cửa / nghỉ lễ
         conn.execute('''
@@ -108,7 +127,19 @@ def init_db():
                 UNIQUE(leave_date, member_name)
             )
         ''')
-        # Bảng lưu mốc xoay tua checkpoint để bảo toàn vòng lặp 7 người khi lưu trữ ca nghỉ cũ
+        # Bảng lưu danh sách & thứ tự xoay tua thành viên trực nhật (Admin có thể thêm/xóa/sắp xếp)
+        conn.execute('''
+            CREATE TABLE IF NOT EXISTS duty_members (
+                name TEXT PRIMARY KEY,
+                position INTEGER NOT NULL
+            )
+        ''')
+        dm_count = conn.execute('SELECT COUNT(*) as cnt FROM duty_members').fetchone()['cnt']
+        if dm_count == 0:
+            for pos, m_name in enumerate(DEFAULT_DUTY_MEMBERS):
+                conn.execute('INSERT INTO duty_members (name, position) VALUES (?, ?)', (m_name, pos))
+
+        # Bảng lưu mốc xoay tua checkpoint để bảo toàn vòng lặp khi lưu trữ ca nghỉ cũ
         conn.execute('''
             CREATE TABLE IF NOT EXISTS rotation_checkpoint (
                 id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -169,6 +200,24 @@ def init_db():
         conn.commit()
 
 init_db()
+
+def sync_duty_members():
+    """Đồng bộ danh sách DUTY_MEMBERS và ALL_STAFF từ bảng duty_members trong SQLite"""
+    try:
+        with get_db() as conn:
+            rows = conn.execute('SELECT name FROM duty_members ORDER BY position ASC, rowid ASC').fetchall()
+        if rows:
+            names = [r['name'] for r in rows]
+            DUTY_MEMBERS[:] = names
+            ALL_STAFF[:] = names + [s for s in NON_DUTY_STAFF if s not in names]
+    except Exception:
+        pass
+
+sync_duty_members()
+
+@app.before_request
+def before_request_sync_members():
+    sync_duty_members()
 
 def log_action(action_type, description, actor=None):
     """Ghi vết mọi thao tác vào bảng audit_logs để Admin tra cứu"""
@@ -2571,6 +2620,130 @@ def admin_set_today_duty():
             f"Admin đã đặt người trực chính hôm nay ({today_str}) là {member_name} và xoay tua lại toàn bộ lịch từ {member_name}{extra_note}",
             actor='Admin'
         )
+    return redirect(url_for('index', tab='schedule'))
+
+@app.route('/admin/duty-members/add', methods=['POST'])
+def admin_add_duty_member():
+    """Admin thêm thành viên mới vào danh sách trực nhật"""
+    if not is_admin():
+        return redirect(url_for('index'))
+    cleanup_and_advance_checkpoint()
+    sync_duty_members()
+
+    new_name = (request.form.get('member_name') or '').strip()
+    if not new_name:
+        return redirect(url_for('index', tab='schedule'))
+
+    # Kiểm tra trùng tên (không phân biệt hoa thường)
+    existing_lower = {m.lower() for m in DUTY_MEMBERS}
+    if new_name.lower() in existing_lower:
+        return redirect(url_for('index', tab='schedule'))
+
+    today_str = get_vn_today().strftime('%Y-%m-%d')
+    _, cycle_idx = get_current_checkpoint()
+    current_person = DUTY_MEMBERS[cycle_idx % len(DUTY_MEMBERS)] if DUTY_MEMBERS else new_name
+
+    with get_db() as conn:
+        max_row = conn.execute('SELECT COALESCE(MAX(position), -1) as max_pos FROM duty_members').fetchone()
+        next_pos = (max_row['max_pos'] if max_row else -1) + 1
+        conn.execute('INSERT INTO duty_members (name, position) VALUES (?, ?)', (new_name, next_pos))
+
+        rows = conn.execute('SELECT name FROM duty_members ORDER BY position ASC, rowid ASC').fetchall()
+        new_list = [r['name'] for r in rows]
+        new_idx = new_list.index(current_person) if current_person in new_list else 0
+        conn.execute('''
+            INSERT INTO rotation_checkpoint (id, checkpoint_date, next_cycle_index)
+            VALUES (1, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                checkpoint_date = excluded.checkpoint_date,
+                next_cycle_index = excluded.next_cycle_index
+        ''', (today_str, new_idx))
+        conn.commit()
+
+    sync_duty_members()
+    log_action('THÊM NGƯỜI TRỰC', f"Admin đã thêm '{new_name}' vào danh sách trực nhật (Tổng: {len(DUTY_MEMBERS)} người)", actor='Admin')
+    return redirect(url_for('index', tab='schedule'))
+
+@app.route('/admin/duty-members/remove', methods=['POST'])
+def admin_remove_duty_member():
+    """Admin xóa thành viên khỏi danh sách trực nhật"""
+    if not is_admin():
+        return redirect(url_for('index'))
+    cleanup_and_advance_checkpoint()
+    sync_duty_members()
+
+    member_name = (request.form.get('member_name') or '').strip()
+    if member_name not in DUTY_MEMBERS or len(DUTY_MEMBERS) <= 1:
+        return redirect(url_for('index', tab='schedule'))
+
+    today_str = get_vn_today().strftime('%Y-%m-%d')
+    _, cycle_idx = get_current_checkpoint()
+    old_pos = DUTY_MEMBERS.index(member_name)
+    current_person = DUTY_MEMBERS[cycle_idx % len(DUTY_MEMBERS)]
+
+    with get_db() as conn:
+        conn.execute('DELETE FROM duty_members WHERE name = ?', (member_name,))
+        rows = conn.execute('SELECT name FROM duty_members ORDER BY position ASC, rowid ASC').fetchall()
+        new_list = [r['name'] for r in rows]
+        for pos, name in enumerate(new_list):
+            conn.execute('UPDATE duty_members SET position = ? WHERE name = ?', (pos, name))
+
+        if current_person in new_list:
+            new_idx = new_list.index(current_person)
+        else:
+            new_idx = old_pos % len(new_list)
+
+        conn.execute('''
+            INSERT INTO rotation_checkpoint (id, checkpoint_date, next_cycle_index)
+            VALUES (1, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                checkpoint_date = excluded.checkpoint_date,
+                next_cycle_index = excluded.next_cycle_index
+        ''', (today_str, new_idx))
+        conn.commit()
+
+    sync_duty_members()
+    log_action('XÓA NGƯỜI TRỰC', f"Admin đã xóa '{member_name}' khỏi danh sách trực nhật (Còn lại: {len(DUTY_MEMBERS)} người)", actor='Admin')
+    return redirect(url_for('index', tab='schedule'))
+
+@app.route('/admin/duty-members/reorder', methods=['POST'])
+def admin_reorder_duty_members():
+    """Admin sắp xếp lại thứ tự vị trí xoay tua của các thành viên trực nhật"""
+    if not is_admin():
+        return redirect(url_for('index'))
+    cleanup_and_advance_checkpoint()
+    sync_duty_members()
+
+    order_raw = (request.form.get('order') or '').strip()
+    try:
+        new_order = json.loads(order_raw)
+    except Exception:
+        new_order = [x.strip() for x in order_raw.split(',') if x.strip()]
+
+    # Đảm bảo danh sách mới khớp chính xác tập thành viên hiện tại
+    if not isinstance(new_order, list) or len(new_order) != len(DUTY_MEMBERS) or set(new_order) != set(DUTY_MEMBERS):
+        return redirect(url_for('index', tab='schedule'))
+
+    today_str = get_vn_today().strftime('%Y-%m-%d')
+    _, cycle_idx = get_current_checkpoint()
+    current_person = DUTY_MEMBERS[cycle_idx % len(DUTY_MEMBERS)] if DUTY_MEMBERS else new_order[0]
+
+    with get_db() as conn:
+        for pos, name in enumerate(new_order):
+            conn.execute('UPDATE duty_members SET position = ? WHERE name = ?', (pos, name))
+
+        new_idx = new_order.index(current_person) if current_person in new_order else 0
+        conn.execute('''
+            INSERT INTO rotation_checkpoint (id, checkpoint_date, next_cycle_index)
+            VALUES (1, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                checkpoint_date = excluded.checkpoint_date,
+                next_cycle_index = excluded.next_cycle_index
+        ''', (today_str, new_idx))
+        conn.commit()
+
+    sync_duty_members()
+    log_action('SẮP XẾP NGƯỜI TRỰC', f"Admin đã cập nhật thứ tự xoay tua trực nhật: {' → '.join(new_order)}", actor='Admin')
     return redirect(url_for('index', tab='schedule'))
 
 if __name__ == '__main__':
