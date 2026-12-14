@@ -78,25 +78,7 @@ def get_db():
     conn.row_factory = sqlite3.Row
     return conn
 
-def init_db()
-
-def sync_duty_members():
-    """Đồng bộ danh sách DUTY_MEMBERS và ALL_STAFF từ bảng duty_members trong SQLite"""
-    try:
-        with get_db() as conn:
-            rows = conn.execute('SELECT name FROM duty_members ORDER BY position ASC, rowid ASC').fetchall()
-        if rows:
-            names = [r['name'] for r in rows]
-            DUTY_MEMBERS[:] = names
-            ALL_STAFF[:] = names + [s for s in NON_DUTY_STAFF if s not in names]
-    except Exception:
-        pass
-
-sync_duty_members()
-
-@app.before_request
-def before_request_sync_members():
-    sync_duty_members():
+def init_db():
     with get_db() as conn:
         # Bảng lưu ngày tiệm đóng cửa / nghỉ lễ
         conn.execute('''
