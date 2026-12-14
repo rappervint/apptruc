@@ -2547,11 +2547,16 @@ def clear_all_holidays():
 def admin_set_today_duty():
     if not is_admin():
         return redirect(url_for('index'))
-    member_name = request.form.get('member_name')
+    cleanup_and_advance_checkpoint()
+    member_name = (request.form.get('member_name') or '').strip()
     if member_name in DUTY_MEMBERS:
         idx = DUTY_MEMBERS.index(member_name)
         today_str = get_vn_today().strftime('%Y-%m-%d')
+        removed_leave = False
         with get_db() as conn:
+            # Nếu người được chọn đang có đơn xin nghỉ hôm nay thì gỡ để đảm bảo họ được xếp trực chính hôm nay
+            cur = conn.execute('DELETE FROM leaves WHERE leave_date = ? AND member_name = ?', (today_str, member_name))
+            removed_leave = cur.rowcount > 0
             conn.execute('''
                 INSERT INTO rotation_checkpoint (id, checkpoint_date, next_cycle_index)
                 VALUES (1, ?, ?)
@@ -2560,7 +2565,12 @@ def admin_set_today_duty():
                     next_cycle_index = excluded.next_cycle_index
             ''', (today_str, idx))
             conn.commit()
-        log_action('ĐỔI NGƯỜI TRỰC HÔM NAY', f"Admin đã đặt người trực chính hôm nay ({today_str}) là {member_name}", actor='Admin')
+        extra_note = " (đã tự động gỡ đơn nghỉ hôm nay của người này)" if removed_leave else ""
+        log_action(
+            'ĐỔI NGƯỜI TRỰC HÔM NAY',
+            f"Admin đã đặt người trực chính hôm nay ({today_str}) là {member_name} và xoay tua lại toàn bộ lịch từ {member_name}{extra_note}",
+            actor='Admin'
+        )
     return redirect(url_for('index', tab='schedule'))
 
 if __name__ == '__main__':
