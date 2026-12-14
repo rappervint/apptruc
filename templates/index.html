@@ -1403,7 +1403,7 @@
               {% if row.leaves %}
                 {% for l in row.leaves %}
                   <div class="tag-leave">
-                    🏖️ <strong>{{ l.member_name }}</strong>{% if not l.is_duty_member %} <span class="tag-nonduty">Không trực</span>{% elif row.leaves|length > 1 %} <span style="font-size:0.75rem; font-weight:700; color:{% if l.is_first %}#16a34a{% else %}#dc2626{% endif %};">({% if l.is_first %}Xin trước{% else %}Xin sau{% endif %})</span>{% endif %}: {{ l.reason }}
+                    🏖️ <strong>{{ l.member_name }}</strong>{% if l.leave_session == 'morning' %} <span style="font-size:0.72rem; background:rgba(245,158,11,0.25); color:#fde68a; border:1px solid rgba(245,158,11,0.5); padding:1px 6px; border-radius:6px; font-weight:700;">🌅 Sáng</span>{% elif l.leave_session == 'afternoon' %} <span style="font-size:0.72rem; background:rgba(56,189,248,0.22); color:#bae6fd; border:1px solid rgba(56,189,248,0.5); padding:1px 6px; border-radius:6px; font-weight:700;">🌇 Chiều</span>{% endif %}{% if not l.is_duty_member %} <span class="tag-nonduty">Không trực</span>{% elif row.leaves|length > 1 %} <span style="font-size:0.75rem; font-weight:700; color:{% if l.is_first %}#16a34a{% else %}#dc2626{% endif %};">({% if l.is_first %}Xin trước{% else %}Xin sau{% endif %})</span>{% endif %}: {{ l.reason }}
                   </div>
                 {% endfor %}
                 {% if row.leaves|length > 1 %}
@@ -1582,6 +1582,15 @@
         </div>
 
         <div class="form-group">
+          <label>🕒 Buổi nghỉ:</label>
+          <select name="leave_session" id="leave_session_select" onchange="checkLiveConflict();">
+            <option value="full" selected>☀️ Cả ngày (1 ngày — Đôn trực nếu trùng ca)</option>
+            <option value="morning">🌅 Nửa buổi sáng (0.5 ngày — Đôn trực vì trực 7h30 sáng)</option>
+            <option value="afternoon">🌇 Nửa buổi chiều (0.5 ngày — Không đôn trực, sáng vẫn trực 7h30)</option>
+          </select>
+        </div>
+
+        <div class="form-group">
           <label>📝 Lý do xin nghỉ (để anh em sắp xếp công việc):</label>
           <input type="text" name="reason" id="leave_reason_input" placeholder="VD: Về quê, Đám tiệc, Khám bệnh, Việc gia đình..." value="Việc cá nhân" required>
           <div class="quick-chips" style="margin-top: 6px;">
@@ -1636,6 +1645,11 @@
             </td>
             <td>
               <strong style="font-size: 1rem; color: #fed7aa;">{{ item.member_name }}</strong>
+              {% if item.leave_session == 'morning' %}
+                <span style="margin-left: 4px; font-size: 0.72rem; background: rgba(245, 158, 11, 0.22); color: #fde68a; border: 1px solid rgba(245, 158, 11, 0.5); padding: 2px 7px; border-radius: 6px; font-weight: 700;">🌅 Nửa buổi sáng</span>
+              {% elif item.leave_session == 'afternoon' %}
+                <span style="margin-left: 4px; font-size: 0.72rem; background: rgba(56, 189, 248, 0.22); color: #bae6fd; border: 1px solid rgba(56, 189, 248, 0.5); padding: 2px 7px; border-radius: 6px; font-weight: 700;">🌇 Nửa buổi chiều</span>
+              {% endif %}
               {% if not item.is_duty_member %}
                 <span class="tag-nonduty" style="margin-left: 4px;">Không trực</span>
               {% endif %}
@@ -1674,13 +1688,15 @@
                 <span class="tag-shift-auto" style="background:rgba(220, 38, 38, 0.25); color:#fca5a5; border-color:rgba(248, 113, 113, 0.4);">
                   🔄 Đã đôn cho <strong>{{ item.replaced_by }}</strong> trực thay
                 </span>
+              {% elif item.leave_session == 'afternoon' %}
+                <span style="color: #7dd3fc; font-size: 0.82rem; font-weight: 600;">🌇 Nghỉ chiều — Không đôn trực (vẫn trực 7h30 sáng)</span>
               {% else %}
                 <span style="color: #4ade80; font-size: 0.82rem; font-weight: 600;">Không trùng ca trực</span>
               {% endif %}
             </td>
             <td style="text-align: center; white-space: nowrap;">
               {% if is_admin %}
-                <button type="button" class="btn btn-light" style="padding: 3px 8px; font-size: 0.75rem; width: auto; display: inline-flex;" onclick="openEditModal('active', '', '{{ item.leave_date }}', '{{ item.member_name }}', '{{ item.reason }}')">
+                <button type="button" class="btn btn-light" style="padding: 3px 8px; font-size: 0.75rem; width: auto; display: inline-flex;" onclick="openEditModal('active', '', '{{ item.leave_date }}', '{{ item.member_name }}', '{{ item.reason }}', '{{ item.leave_session }}')">
                   ✏️ Sửa
                 </button>
                 <form action="/cancel-leave" method="POST" style="display: inline-block; margin-left: 2px;" onsubmit="return confirm('ADMIN: Bạn có chắc chắn muốn xóa ca nghỉ ngày {{ item.display_date }} của {{ item.member_name }}?')">
@@ -2205,8 +2221,9 @@
           });
         }
 
-        // 3. Kiểm tra trùng ca trực vệ sinh
-        if (!nonDutyStaff.includes(selectedMember)) {
+        // 3. Kiểm tra trùng ca trực vệ sinh (chỉ đôn khi nghỉ cả ngày hoặc nghỉ sáng; nghỉ chiều không đôn)
+        const selectedSession = document.getElementById('leave_session_select')?.value || 'full';
+        if (!nonDutyStaff.includes(selectedMember) && selectedSession !== 'afternoon') {
           if (dutyByDate[dStr] === selectedMember) {
             dutyNotes.push(dStr);
           }
@@ -2507,6 +2524,15 @@
         </div>
 
         <div class="form-group">
+          <label>Buổi nghỉ:</label>
+          <select name="new_leave_session" id="edit_new_session">
+            <option value="full">☀️ Cả ngày (đôn trực)</option>
+            <option value="morning">🌅 Nửa buổi sáng (đôn trực)</option>
+            <option value="afternoon">🌇 Nửa buổi chiều (không đôn trực)</option>
+          </select>
+        </div>
+
+        <div class="form-group">
           <label>Lý do xin nghỉ:</label>
           <input type="text" name="new_reason" id="edit_new_reason" required>
         </div>
@@ -2532,7 +2558,7 @@
       if (modal) modal.style.display = 'none';
     }
 
-    function openEditModal(source, id, leaveDate, memberName, reason) {
+    function openEditModal(source, id, leaveDate, memberName, reason, leaveSession) {
       document.getElementById('edit_source').value = source;
       document.getElementById('edit_id').value = id;
       document.getElementById('edit_old_date').value = leaveDate;
@@ -2540,6 +2566,8 @@
       document.getElementById('edit_new_date').value = leaveDate;
       document.getElementById('edit_new_member').value = memberName;
       document.getElementById('edit_new_reason').value = reason;
+      const sessEl = document.getElementById('edit_new_session');
+      if (sessEl) sessEl.value = leaveSession || 'full';
 
       const modal = document.getElementById('admin-edit-modal');
       if (modal) modal.style.display = 'flex';

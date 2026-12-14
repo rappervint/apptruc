@@ -896,7 +896,7 @@
         <div class="form-group">
           <label>Nhân viên xin nghỉ:</label>
           <select name="new_member_name" id="edit_new_member" required>
-            <optgroup label="Anh em trực nhật 7h30 (7 người)">
+            <optgroup label="Anh em trực nhật 7h30 ({{ duty_members|length }} người)">
               {% for m in duty_members %}
                 <option value="{{ m }}">{{ m }}</option>
               {% endfor %}
@@ -912,6 +912,15 @@
         <div class="form-group">
           <label>Ngày xin nghỉ:</label>
           <input type="date" name="new_leave_date" id="edit_new_date" required>
+        </div>
+
+        <div class="form-group">
+          <label>Buổi nghỉ:</label>
+          <select name="new_leave_session" id="edit_new_session">
+            <option value="full">☀️ Cả ngày (đôn trực)</option>
+            <option value="morning">🌅 Nửa buổi sáng (đôn trực)</option>
+            <option value="afternoon">🌇 Nửa buổi chiều (không đôn trực)</option>
+          </select>
         </div>
 
         <div class="form-group">
@@ -1035,12 +1044,19 @@
             `;
           }
 
+          const sessionBadge = item.leave_session === 'morning'
+            ? `<span style="font-size:0.72rem; background:rgba(245,158,11,0.22); color:#fde68a; border:1px solid rgba(245,158,11,0.5); padding:2px 7px; border-radius:6px; font-weight:700;">🌅 Nửa buổi sáng (0.5 ngày)</span>`
+            : (item.leave_session === 'afternoon'
+              ? `<span style="font-size:0.72rem; background:rgba(56,189,248,0.22); color:#bae6fd; border:1px solid rgba(56,189,248,0.5); padding:2px 7px; border-radius:6px; font-weight:700;">🌇 Nửa buổi chiều (0.5 ngày)</span>`
+              : '');
+
           card.innerHTML = `
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-              <div style="font-weight:800; font-size:0.95rem; color:#fed7aa; display:flex; align-items:center; gap:6px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+              <div style="font-weight:800; font-size:0.95rem; color:#fed7aa; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                 <span>📅</span>
                 <span>${item.display_date}</span>
                 <span style="font-size:0.8rem; color:#94a3b8; font-weight:normal;">(${item.weekday_vn})</span>
+                ${sessionBadge}
               </div>
               ${statusBadge}
             </div>
@@ -1061,7 +1077,7 @@
       const item = currentActiveMemberLeaves[index];
       if (!item) return;
       closeMemberLeavesModal();
-      openEditModal(item.source, item.id, item.leave_date, item.member_name, item.reason || '');
+      openEditModal(item.source, item.id, item.leave_date, item.member_name, item.reason || '', item.leave_session || 'full');
     }
 
     function closeMemberLeavesModal() {
@@ -1088,7 +1104,7 @@
       if (modal) modal.style.display = 'none';
     }
 
-    function openEditModal(source, id, leaveDate, memberName, reason) {
+    function openEditModal(source, id, leaveDate, memberName, reason, leaveSession) {
       document.getElementById('edit_source').value = source;
       document.getElementById('edit_id').value = id;
       document.getElementById('edit_old_date').value = leaveDate;
@@ -1096,6 +1112,8 @@
       document.getElementById('edit_new_date').value = leaveDate;
       document.getElementById('edit_new_member').value = memberName;
       document.getElementById('edit_new_reason').value = reason;
+      const sessEl = document.getElementById('edit_new_session');
+      if (sessEl) sessEl.value = leaveSession || 'full';
 
       const modal = document.getElementById('admin-edit-modal');
       if (modal) modal.style.display = 'flex';

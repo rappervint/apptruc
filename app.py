@@ -73,6 +73,20 @@ MEMBERS = DUTY_MEMBERS
 BASE_DATE = date(2026, 11, 26)
 BASE_INDEX = 1  # 0: Vinh, 1: Dĩ (Hôm nay 26/11/2026), 2: Bảo, 3: Nguyên, 4: Lợi, 5: Thái, 6: Duy
 
+# Các buổi nghỉ hợp lệ:
+# - full: Cả ngày (1.0 ngày) -> đôn trực
+# - morning: Nửa buổi sáng (0.5 ngày) -> đôn trực (vì trực lúc 7h30 sáng)
+# - afternoon: Nửa buổi chiều (0.5 ngày) -> KHÔNG đôn trực (sáng vẫn đi làm trực 7h30)
+LEAVE_SESSIONS = {
+    'full': {'label': 'Cả ngày', 'short': 'Cả ngày', 'days': 1.0, 'skips_duty': True},
+    'morning': {'label': 'Nửa buổi sáng', 'short': 'Sáng (0.5 ngày)', 'days': 0.5, 'skips_duty': True},
+    'afternoon': {'label': 'Nửa buổi chiều', 'short': 'Chiều (0.5 ngày)', 'days': 0.5, 'skips_duty': False},
+}
+
+def normalize_leave_session(val):
+    v = (val or 'full').strip().lower()
+    return v if v in LEAVE_SESSIONS else 'full'
+
 def get_db():
     conn = sqlite3.connect(DB_NAME)
     conn.row_factory = sqlite3.Row
@@ -146,6 +160,13 @@ def init_db():
             conn.execute("ALTER TABLE leaves ADD COLUMN reason TEXT DEFAULT 'Việc cá nhân'")
         if 'created_at' not in columns:
             conn.execute("ALTER TABLE leaves ADD COLUMN created_at TEXT")
+        if 'leave_session' not in columns:
+            conn.execute("ALTER TABLE leaves ADD COLUMN leave_session TEXT DEFAULT 'full'")
+
+        hist_cursor = conn.execute("PRAGMA table_info(leaves_history)")
+        hist_columns = [row['name'] for row in hist_cursor.fetchall()]
+        if 'leave_session' not in hist_columns:
+            conn.execute("ALTER TABLE leaves_history ADD COLUMN leave_session TEXT DEFAULT 'full'")
 
         # Bảng ghi nhận migration hệ thống (tự động chạy một lần khi deploy lên PythonAnywhere)
         conn.execute('''
@@ -243,10 +264,12 @@ def cleanup_and_advance_checkpoint():
         # Nếu checkpoint trước hôm nay, ta cuốn chiếu qua các ngày quá khứ để chốt ca trực
         if ckpt_date < today:
             holidays = {r['holiday_date']: r['reason'] for r in conn.execute('SELECT * FROM shop_holidays')}
-            leaves_data = conn.execute('SELECT leave_date, member_name FROM leaves WHERE leave_date < ? ORDER BY rowid ASC', (today_str,)).fetchall()
+            leaves_data = conn.execute("SELECT leave_date, member_name, COALESCE(leave_session, 'full') as leave_session FROM leaves WHERE leave_date < ? ORDER BY rowid ASC", (today_str,)).fetchall()
             past_leaves = {}
             for r in leaves_data:
-                past_leaves.setdefault(r['leave_date'], []).append(r['member_name'])
+                sess = normalize_leave_session(r['leave_session'])
+                if LEAVE_SESSIONS[sess]['skips_duty']:
+                    past_leaves.setdefault(r['leave_date'], []).append(r['member_name'])
 
             days_diff = (today - ckpt_date).days
             for i in range(days_diff):
@@ -271,8 +294,8 @@ def cleanup_and_advance_checkpoint():
 
         # 1. TỰ ĐỘNG CHUYỂN CÁC CA NGHỈ ĐÃ QUA NGÀY VÀO BẢNG LỊCH SỬ NGHỈ
         conn.execute('''
-            INSERT OR IGNORE INTO leaves_history (leave_date, member_name, reason, created_at, archived_at)
-            SELECT leave_date, member_name, reason, created_at, ?
+            INSERT OR IGNORE INTO leaves_history (leave_date, member_name, reason, created_at, archived_at, leave_session)
+            SELECT leave_date, member_name, reason, created_at, ?, COALESCE(leave_session, 'full')
             FROM leaves
             WHERE leave_date < ?
         ''', (vn_now_str, today_str))
@@ -299,15 +322,21 @@ def get_schedule(days_ahead=21):
     
     with get_db() as conn:
         holidays = {row['holiday_date']: row['reason'] for row in conn.execute('SELECT * FROM shop_holidays')}
-        leaves_data = conn.execute('SELECT rowid, leave_date, member_name, reason, created_at FROM leaves ORDER BY rowid ASC').fetchall()
+        leaves_data = conn.execute("SELECT rowid, leave_date, member_name, reason, created_at, COALESCE(leave_session, 'full') as leave_session FROM leaves ORDER BY rowid ASC").fetchall()
         leaves_map = {}
         for row in leaves_data:
+            sess = normalize_leave_session(row['leave_session'])
+            sess_info = LEAVE_SESSIONS[sess]
             leaves_map.setdefault(row['leave_date'], []).append({
                 'member_name': row['member_name'],
                 'reason': row['reason'] or 'Việc cá nhân',
                 'created_at': row['created_at'] or '',
                 'rowid': row['rowid'],
-                'is_duty_member': row['member_name'] in DUTY_MEMBERS
+                'is_duty_member': row['member_name'] in DUTY_MEMBERS,
+                'leave_session': sess,
+                'session_label': sess_info['label'],
+                'session_short': sess_info['short'],
+                'skips_duty': sess_info['skips_duty']
             })
 
     schedule = []
@@ -341,15 +370,15 @@ def get_schedule(days_ahead=21):
             item['is_first'] = (idx == 0)
             item['order_idx'] = idx
 
-        day_leave_names = [item['member_name'] for item in day_leaves]
+        day_skip_leave_names = [item['member_name'] for item in day_leaves if item.get('skips_duty', True)]
         assigned_person = None
         skipped_for_duty = []
         
-        # Xoay tua trong 7 người trực nhật
+        # Xoay tua trong các thành viên trực nhật (nghỉ cả ngày hoặc nghỉ sáng thì đôn trực; nghỉ chiều KHÔNG đôn)
         for _ in range(len(DUTY_MEMBERS)):
             candidate = DUTY_MEMBERS[current_cycle_index % len(DUTY_MEMBERS)]
             current_cycle_index += 1
-            if candidate not in day_leave_names:
+            if candidate not in day_skip_leave_names:
                 assigned_person = candidate
                 break
             else:
@@ -380,7 +409,7 @@ def get_leaves_summary(schedule):
     today_str = today.strftime('%Y-%m-%d')
     with get_db() as conn:
         rows = conn.execute('''
-            SELECT rowid, leave_date, member_name, reason, created_at 
+            SELECT rowid, leave_date, member_name, reason, created_at, COALESCE(leave_session, 'full') as leave_session
             FROM leaves 
             WHERE leave_date >= ?
             ORDER BY leave_date ASC, rowid ASC
@@ -460,6 +489,8 @@ def get_leaves_summary(schedule):
             except Exception:
                 pass
         
+        sess = normalize_leave_session(r['leave_session'])
+        sess_info = LEAVE_SESSIONS[sess]
         leaves_list.append({
             'rowid': r['rowid'],
             'leave_date': d_str,
@@ -467,6 +498,10 @@ def get_leaves_summary(schedule):
             'weekday_vn': weekday_str,
             'member_name': r['member_name'],
             'reason': r['reason'] or 'Việc cá nhân',
+            'leave_session': sess,
+            'session_label': sess_info['label'],
+            'session_short': sess_info['short'],
+            'skips_duty': sess_info['skips_duty'],
             'created_at': created_display,
             'is_duty_member': is_duty_member,
             'has_conflict': has_conflict,
@@ -629,10 +664,10 @@ def history():
     
     with get_db() as conn:
         rows = conn.execute('''
-            SELECT id, leave_date, member_name, reason, created_at, 'history' as source
+            SELECT id, leave_date, member_name, reason, created_at, COALESCE(leave_session, 'full') as leave_session, 'history' as source
             FROM leaves_history
             UNION ALL
-            SELECT rowid as id, leave_date, member_name, reason, created_at, 'active' as source
+            SELECT rowid as id, leave_date, member_name, reason, created_at, COALESCE(leave_session, 'full') as leave_session, 'active' as source
             FROM leaves
             ORDER BY leave_date DESC, id DESC
         ''').fetchall()
@@ -711,6 +746,8 @@ def history():
             except Exception:
                 pass
         
+        sess = normalize_leave_session(r['leave_session'])
+        sess_info = LEAVE_SESSIONS[sess]
         history_list.append({
             'id': r['id'],
             'leave_date': d_str,
@@ -720,6 +757,10 @@ def history():
             'cycle_label': c_label,
             'member_name': r['member_name'],
             'reason': r['reason'] or 'Việc cá nhân',
+            'leave_session': sess,
+            'session_label': sess_info['label'],
+            'session_short': sess_info['short'],
+            'leave_days': sess_info['days'],
             'created_at': created_display,
             'is_duty_staff': is_duty_staff,
             'is_past': is_past,
@@ -740,11 +781,11 @@ def history():
     else:
         active_cycle_label = curr_cycle_label
 
-    # Thống kê số ngày nghỉ theo từng nhân sự trong chu kỳ / khoảng thời gian đã chọn
+    # Thống kê số ngày nghỉ theo từng nhân sự trong chu kỳ / khoảng thời gian đã chọn (tính 0.5 cho nửa buổi)
     stats_by_member = {}
     for staff in ALL_STAFF:
-        count = sum(1 for item in history_list if item['member_name'] == staff)
-        stats_by_member[staff] = count
+        total_d = sum(item.get('leave_days', 1.0) for item in history_list if item['member_name'] == staff)
+        stats_by_member[staff] = int(total_d) if total_d == int(total_d) else round(total_d, 1)
 
     # Nếu là Admin, lấy danh sách nhật ký vết (Audit Logs) 50 hành động gần nhất
     audit_logs = []
@@ -803,25 +844,27 @@ def edit_leave():
     new_date = request.form.get('new_leave_date')
     new_member = request.form.get('new_member_name')
     new_reason = request.form.get('new_reason', '').strip() or 'Việc cá nhân'
+    new_session = normalize_leave_session(request.form.get('new_leave_session'))
+    new_sess_label = LEAVE_SESSIONS[new_session]['label']
     
     if new_date and new_member:
         with get_db() as conn:
             if source == 'history' and record_id:
                 conn.execute('''
                     UPDATE leaves_history 
-                    SET leave_date = ?, member_name = ?, reason = ?
+                    SET leave_date = ?, member_name = ?, reason = ?, leave_session = ?
                     WHERE id = ?
-                ''', (new_date, new_member, new_reason, record_id))
+                ''', (new_date, new_member, new_reason, new_session, record_id))
                 conn.commit()
-                log_action('SỬA ĐƠN', f"Admin sửa ca lịch sử của {old_member} (ngày {old_date}) ➔ {new_member} (ngày {new_date}, lý do: '{new_reason}')", actor='Admin')
+                log_action('SỬA ĐƠN', f"Admin sửa ca lịch sử của {old_member} (ngày {old_date}) ➔ {new_member} (ngày {new_date}, {new_sess_label}, lý do: '{new_reason}')", actor='Admin')
             elif source == 'active' and old_date and old_member:
                 conn.execute('''
                     UPDATE leaves 
-                    SET leave_date = ?, member_name = ?, reason = ?
+                    SET leave_date = ?, member_name = ?, reason = ?, leave_session = ?
                     WHERE leave_date = ? AND member_name = ?
-                ''', (new_date, new_member, new_reason, old_date, old_member))
+                ''', (new_date, new_member, new_reason, new_session, old_date, old_member))
                 conn.commit()
-                log_action('SỬA ĐƠN', f"Admin sửa ca sắp tới của {old_member} (ngày {old_date}) ➔ {new_member} (ngày {new_date}, lý do: '{new_reason}')", actor='Admin')
+                log_action('SỬA ĐƠN', f"Admin sửa ca sắp tới của {old_member} (ngày {old_date}) ➔ {new_member} (ngày {new_date}, {new_sess_label}, lý do: '{new_reason}')", actor='Admin')
                 
     return redirect(request.referrer or url_for('index'))
 
@@ -2435,6 +2478,8 @@ def report_leave():
     start_date_str = request.form.get('leave_date')
     end_date_str = request.form.get('end_date') or start_date_str
     reason = request.form.get('reason', '').strip() or 'Việc cá nhân'
+    leave_session = normalize_leave_session(request.form.get('leave_session'))
+    sess_label = LEAVE_SESSIONS[leave_session]['label']
     created_at = get_vn_now().strftime('%Y-%m-%d %H:%M:%S')
     
     today_dt = get_vn_today()
@@ -2463,17 +2508,18 @@ def report_leave():
                     cur_str = cur_d.strftime('%Y-%m-%d')
                     if cur_str >= today_str:
                         conn.execute('''
-                            INSERT INTO leaves (leave_date, member_name, reason, created_at)
-                            VALUES (?, ?, ?, ?)
+                            INSERT INTO leaves (leave_date, member_name, reason, created_at, leave_session)
+                            VALUES (?, ?, ?, ?, ?)
                             ON CONFLICT(leave_date, member_name) DO UPDATE SET
-                                reason = excluded.reason
-                        ''', (cur_str, member_name, reason, created_at))
+                                reason = excluded.reason,
+                                leave_session = excluded.leave_session
+                        ''', (cur_str, member_name, reason, created_at, leave_session))
                         saved_count += 1
                 conn.commit()
                 
             actor_name = f"Admin ({member_name})" if is_admin() else member_name
             dates_info = f"từ {d_start.strftime('%d/%m/%Y')} đến {d_end.strftime('%d/%m/%Y')} ({saved_count} ngày)" if num_days > 1 else f"ngày {start_date_str}"
-            log_action('XIN NGHỈ', f"{member_name} đăng ký xin nghỉ {dates_info} (Lý do: '{reason}')", actor=actor_name)
+            log_action('XIN NGHỈ', f"{member_name} đăng ký xin nghỉ {dates_info} [{sess_label}] (Lý do: '{reason}')", actor=actor_name)
         except Exception:
             pass
             
@@ -2585,8 +2631,9 @@ def admin_set_today_duty():
         today_str = get_vn_today().strftime('%Y-%m-%d')
         removed_leave = False
         with get_db() as conn:
-            # Nếu người được chọn đang có đơn xin nghỉ hôm nay thì gỡ để đảm bảo họ được xếp trực chính hôm nay
-            cur = conn.execute('DELETE FROM leaves WHERE leave_date = ? AND member_name = ?', (today_str, member_name))
+            # Nếu người được chọn đang có đơn xin nghỉ cả ngày hoặc nghỉ sáng hôm nay thì gỡ để đảm bảo họ được xếp trực chính hôm nay
+            # (Nếu chỉ nghỉ nửa buổi chiều thì sáng vẫn trực 7h30 bình thường, giữ nguyên đơn nghỉ chiều)
+            cur = conn.execute("DELETE FROM leaves WHERE leave_date = ? AND member_name = ? AND COALESCE(leave_session, 'full') != 'afternoon'", (today_str, member_name))
             removed_leave = cur.rowcount > 0
             conn.execute('''
                 INSERT INTO rotation_checkpoint (id, checkpoint_date, next_cycle_index)
